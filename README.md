@@ -1,43 +1,35 @@
-# refund by location dApp
+# Location-based escrow
 
-<p align="center">
-     <img src="https://github.com/nahomHmichael/refund-by-location-dApp/blob/main/img/img.jpg">
-</p>
+An employer deposits a reward for an employee who reports a sequence of in-bounds locations over an agreed period. This Solidity prototype runs on a temporary Hardhat network with simulated ETH.
 
-## Overview
-The refund by location smart contract is aimed to be used when one party, for example an employer, agrees to pay another party, for example an employee, for being present in a certain geographic area for a certain duration. The employee’s phone sends its GPS location to a smart contract at a certain interval. Based on the pre-agreed contract codified in an Ethereum smart contract, a cryptocurrency payment is executed when all the agreed conditions are met.
-If, at any point, if the GPS sensor indicates that an employer is outside the range of the agreed GPS area, the contract state will be updated to indicate that it is out of compliance. 
+## Run locally
 
-## Project Implementation
-The specific objectives implemented in this project are as follows.
-1. Web app: 
-      * Add an employee’s address
-      * Define parameters for each employee:
-          * Geographic boundary
-          * Budget 
-      * Create a transaction with the above users’ data and send transaction
-      * Create another transaction to transfer the required budget to the smart contract.
-2. Smart contract backend:
-      * Store list of users and associated information in the backend after the transaction is verified.
-      * When users’ request for their requirements verify their identity and send their specific location requirement from the above list
-      * When users send their gps location, the smart contract will verify their identity, validate their gps info by referring to their stored requirement and record whether they fulfilled their requirement or not
-      * Approve fund release at the specified release time or deny.
+Use Node.js 24 and npm from the repository root.
 
-## Requirments
-```
-react
-react-native
-truffle
-hardhat
+```sh
+npm ci
+npm run compile
+npm test
+npm run demo
 ```
 
-## Install
+The scripts compile [LocationRefund](contracts/refund.sol) in memory with the pinned solc package. The demo deploys with ethers, deposits 0.001 test ETH, submits three check-ins about a minute apart using simulated time, and claims the reward. Expect a deployment address and a payout confirmation. The network disappears when the script exits. No wallet or RPC configuration is needed.
 
-```
-git clone https://github.com/nahomHmichael/refund-by-location-dApp.git
-cd Ethereum_dapp
-```
+## Grant rules
+
+1. Only the deployer can call `register`. The attached ETH funds one grant per employee address for the lifetime of this contract. The check-in window starts at registration.
+2. The employee calls `checkIn` with signed latitude and longitude in millionths of a degree. The first valid report starts the duration clock. The contract compares the squared coordinate distance to the squared radius, including the boundary.
+3. Each subsequent report must arrive within the maximum gap. All times use block timestamps in seconds. A report reaching the required duration by the deadline makes the grant eligible. Only that employee can `claim`, once.
+4. A report outside the circle, after the deadline or following an excessive gap permanently fails the grant. Malformed coordinates revert without recording a report. The employer can `reclaim` a failed grant or an active grant after its deadline. Eligible rewards remain claimable.
+
+[Tests](test/refund.test.js) cover access, funding, geographic boundaries, missed reports, expiry, recipient balances and repeat withdrawals.
+
+## Trust and privacy
+
+The contract authenticates the sending account. Anyone controlling it can invent coordinates or omit a trip outside the boundary. Reports cannot establish continuous physical presence. The circle uses angular units, so its physical dimensions vary with latitude. Transaction inputs expose location history to network observers.
+
+Use synthetic coordinates and test funds only. This unaudited demo has no device attestation or independent location oracle. The React Native UI, screenshots, Truffle configuration, migrations and exercises are historical material outside the tested workflow. The UI is not connected to this contract.
 
 ## Author
 
-👤 **Nahom Habtemichael**
+Nahom Habtemichael

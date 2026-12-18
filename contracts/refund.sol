@@ -1,87 +1,124 @@
-//0x100db2d2102071adc9b428c9ae83efa2d3ce83bf
-//SPDX-License-Identifier: MIT
-pragma solidity 0.8.15;
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.39;
 
-contract refunderContract{
-    // Variables
+/// @notice Local demonstration. Coordinates are reported by the employee and not attested.
+contract LocationRefund {
+    enum State { None, Active, Eligible, Noncompliant, Paid, Reclaimed }
 
-    address public owner;
-    bool private status;
-    address[] public employees;
+    struct Grant {
+        int32 latitude;
+        int32 longitude;
+        uint32 radius;
+        uint32 duration;
+        uint32 maxGap;
+        uint256 deadline;
+        uint256 reward;
+        uint256 firstCheckIn;
+        uint256 lastCheckIn;
+        State state;
+    }
+
+    address payable public immutable employer;
+    mapping(address => Grant) public grants;
+
+    error Unauthorized();
+    error InvalidTerms();
+    error InvalidCoordinates();
+    error WrongState();
+    error TransferFailed();
+
+    event Registered(address indexed employee, uint256 reward, uint256 deadline);
+    event CheckedIn(address indexed employee, State state);
+    event Paid(address indexed employee, uint256 reward);
+    event Reclaimed(address indexed employee, uint256 reward);
 
     constructor() {
-        owner = msg.sender;
+        employer = payable(msg.sender);
     }
 
-    struct contract_spec{
-        //address emp_add;
-        int256 center_lat;
-        int256 center_lon;
-        int256 radius;
-        uint8 budget;
-        bool status;
-     
+    function register(
+        address employee, int32 latitude, int32 longitude, uint32 radius,
+        uint32 duration, uint32 maxGap, uint32 checkInWindow
+    ) external payable {
+        if (msg.sender != employer) revert Unauthorized();
+        if (
+            employee == address(0) || grants[employee].state != State.None
+                || msg.value == 0 || radius == 0 || radius > 1_000_000
+                || duration == 0 || maxGap == 0 || maxGap >= duration
+                || checkInWindow <= duration
+        ) revert InvalidTerms();
+        validateCoordinates(latitude, longitude);
+        int256 r = int256(uint256(radius));
+        if (
+            int256(latitude) - r < -90_000_000 || int256(latitude) + r > 90_000_000
+                || int256(longitude) - r < -180_000_000 || int256(longitude) + r > 180_000_000
+        ) revert InvalidTerms();
+        Grant storage grant = grants[employee];
+        grant.latitude = latitude;
+        grant.longitude = longitude;
+        grant.radius = radius;
+        grant.duration = duration;
+        grant.maxGap = maxGap;
+        grant.deadline = block.timestamp + checkInWindow;
+        grant.reward = msg.value;
+        grant.state = State.Active;
+        emit Registered(employee, msg.value, grant.deadline);
     }
-    mapping(address => contract_spec) public contractInfo;
 
- function kill() public {
-      if(msg.sender == owner) selfdestruct(payable(owner));
-    }
-
-    function check_existance(address employee) private view returns(bool){
-        for(uint256 i = 0; i < employees.length; i++){
-            if(employees[i] == employee) return true;
+    function checkIn(int32 latitude, int32 longitude) external {
+        Grant storage grant = grants[msg.sender];
+        if (grant.state != State.Active) revert WrongState();
+        validateCoordinates(latitude, longitude);
+        uint256 nowAt = block.timestamp;
+        int256 lat = int256(latitude) - int256(grant.latitude);
+        int256 lon = int256(longitude) - int256(grant.longitude);
+        int256 radius = int256(uint256(grant.radius));
+        if (
+            nowAt > grant.deadline || lat * lat + lon * lon > radius * radius
+                || (grant.lastCheckIn != 0 && nowAt - grant.lastCheckIn > grant.maxGap)
+        ) {
+            grant.state = State.Noncompliant;
+        } else {
+            if (grant.firstCheckIn == 0) grant.firstCheckIn = nowAt;
+            grant.lastCheckIn = nowAt;
+            if (nowAt - grant.firstCheckIn >= grant.duration) grant.state = State.Eligible;
         }
-        return false;
+        emit CheckedIn(msg.sender, grant.state);
     }
 
-     function sqrt(int256 input) private pure returns (int256 output) {
-        int256 interim = (input + 1) / 2;
-        output = input;
-        while (interim < output) {
-            output = interim;
-            interim = (input / output * 2) / 2;
-        }
+    function claim() external {
+        Grant storage grant = grants[msg.sender];
+        if (grant.state != State.Eligible) revert WrongState();
+        uint256 reward = grant.reward;
+        grant.state = State.Paid;
+        grant.reward = 0;
+        sendFunds(payable(msg.sender), reward);
+        emit Paid(msg.sender, reward);
     }
 
-
-    function add_employee(address id, int256 lat, int256 lon, int256 rad, uint8 fund) public {
-        require(!check_existance(id));
-        contractInfo[id].center_lat = lat;
-        contractInfo[id].center_lon = lon;
-        contractInfo[id].budget = fund;
-        contractInfo[id].radius = rad;
-        contractInfo[id].status = false;
-        employees.push(id);
-
-    }
-    function calculate_radius(int256 lat, int256 lon, address adr) private view returns(int256) {
-        int256 radius = 0;
-        int256 x = lat - contractInfo[adr].center_lat;
-        int256 y = lon - contractInfo[adr].center_lon;
-        radius = sqrt(x**2 + y**2);
-        return radius;
+    function reclaim(address employee) external {
+        if (msg.sender != employer) revert Unauthorized();
+        Grant storage grant = grants[employee];
+        if (
+            grant.state != State.Noncompliant
+                && !(grant.state == State.Active && block.timestamp > grant.deadline)
+        ) revert WrongState();
+        uint256 reward = grant.reward;
+        grant.state = State.Reclaimed;
+        grant.reward = 0;
+        sendFunds(employer, reward);
+        emit Reclaimed(employee, reward);
     }
 
-    function check_position(int256 lat, int256 lon) public {
-        int256 new_radius = calculate_radius(lat, lon, msg.sender);
-        if(new_radius < contractInfo[msg.sender].radius){
-            contractInfo[msg.sender].status = true;
-        }else{
-            contractInfo[msg.sender].status = false;
-        }
+    function validateCoordinates(int32 latitude, int32 longitude) private pure {
+        if (
+            latitude < -90_000_000 || latitude > 90_000_000
+                || longitude < -180_000_000 || longitude > 180_000_000
+        ) revert InvalidCoordinates();
     }
 
-    function pay(address payable _to) public payable {
-        require(check_existance(_to));
-        require(contractInfo[_to].status == true);
-        bool sent = _to.send(contractInfo[_to].budget);
-        require(sent, "Failed to send Ether");
-        contractInfo[_to].status=false;
+    function sendFunds(address payable recipient, uint256 amount) private {
+        (bool success,) = recipient.call{value: amount}("");
+        if (!success) revert TransferFailed();
     }
-
-  function getBalance () public view returns (uint) {
-        return address(this).balance;
-    }
-
 }

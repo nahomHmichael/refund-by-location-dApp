@@ -1,20 +1,18 @@
 {
   "name": "refund-by-location-dapp",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {"node": ">=22.13"},
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test",
+    "compile": "node scripts/compile.js",
+    "demo": "node scripts/demo.js"
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/nahomHmichael/refund-by-location-dApp.git"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "bugs": {
-    "url": "https://github.com/nahomHmichael/refund-by-location-dApp/issues"
-  },
-  "homepage": "https://github.com/nahomHmichael/refund-by-location-dApp#readme"
+  "devDependencies": {
+    "ethers": "6.17.0",
+    "hardhat": "3.24.0",
+    "solc": "0.8.39"
+  }
 }
