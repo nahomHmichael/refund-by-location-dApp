@@ -15,6 +15,16 @@ npm run demo
 
 The scripts compile [LocationRefund](contracts/refund.sol) in memory with the pinned solc package. The demo deploys with ethers, deposits 0.001 test ETH, submits three check-ins about a minute apart using simulated time, and claims the reward. Expect a deployment address and a payout confirmation. The network disappears when the script exits. No wallet or RPC configuration is needed.
 
+```mermaid
+flowchart LR
+  Funded --> Active
+  Active --> Eligible --> Paid
+  Active --> Noncompliant --> Reclaimed
+  Active -->|Expired| Reclaimed
+```
+
+The local demo confirmed a single 0.001 test ETH payout in block 6 on Node 24.14.1. If a check-in misses its window, the employer can reclaim the grant after expiry. Run the demo again for a fresh deployment.
+
 ## Grant rules
 
 1. Only the deployer can call `register`. The attached ETH funds one grant per employee address for the lifetime of this contract. The check-in window starts at registration.
@@ -28,7 +38,7 @@ The scripts compile [LocationRefund](contracts/refund.sol) in memory with the pi
 
 The contract authenticates the sending account. Anyone controlling it can invent coordinates or omit a trip outside the boundary. Reports cannot establish continuous physical presence. The circle uses angular units, so its physical dimensions vary with latitude. Transaction inputs expose location history to network observers.
 
-Use synthetic coordinates and test funds only. This unaudited demo has no device attestation or independent location oracle. The React Native UI, screenshots, Truffle configuration, migrations and exercises are historical material outside the tested workflow. The UI is not connected to this contract.
+Use synthetic coordinates and test funds only. This unaudited demo has no device attestation or independent location oracle. The disconnected React Native client is archived in Git history at `2e82c59:UI`. Old screenshots, Truffle configuration, migrations and exercises are outside the tested workflow.
 
 ## Author
 
